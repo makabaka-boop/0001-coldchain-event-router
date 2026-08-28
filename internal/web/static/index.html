@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>冷链遥测事件分流器</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header>
+    <div><span class="logo">❄</span><strong>冷链事件分流器</strong><small>接入工程控制台</small></div>
+    <span id="healthBadge" class="badge muted">检查中</span>
+  </header>
+  <nav>
+    <button data-tab="dashboard" class="active">仪表盘</button>
+    <button data-tab="rules">规则管理</button>
+    <button data-tab="events">事件模拟</button>
+    <button data-tab="results">结果查询</button>
+    <button data-tab="history">变更历史</button>
+  </nav>
+  <main>
+    <section id="dashboard" class="tab active">
+      <div class="hero"><div><p class="eyebrow">ROUTING CONTROL PLANE</p><h1>让每一条冷链事件<br>都有可解释的去向</h1><p>版本化规则、不可变结果、默认通道回退与重复投递识别。</p></div><button id="refreshDashboard">刷新状态</button></div>
+      <div class="stats">
+        <article><span>服务状态</span><b id="statStatus">—</b></article>
+        <article><span>数据库</span><b id="statDatabase">—</b></article>
+        <article><span>近期已路由</span><b id="statRouted">0</b></article>
+        <article><span>近期无路由</span><b id="statNoRoute">0</b></article>
+      </div>
+      <article class="panel"><h2>接入流程</h2><div class="flow"><span>1 创建版本规则</span><i>→</i><span>2 模拟网关事件</span><i>→</i><span>3 查询决策快照</span><i>→</i><span>4 追溯变更</span></div></article>
+    </section>
+
+    <section id="rules" class="tab">
+      <div class="section-title"><div><p class="eyebrow">VERSIONED RULES</p><h1>规则管理</h1></div><button id="newRule">新建规则</button></div>
+      <div class="toolbar"><select id="ruleEnabled"><option value="">全部状态</option><option value="true">启用</option><option value="false">停用</option></select><select id="ruleKind"><option value="">全部类型</option><option value="threshold">阈值</option><option value="default">默认</option></select><button id="filterRules" class="secondary">筛选</button></div>
+      <div class="split">
+        <article class="panel table-wrap"><table><thead><tr><th>规则</th><th>条件</th><th>优先级</th><th>通道</th><th>状态</th><th></th></tr></thead><tbody id="rulesBody"></tbody></table></article>
+        <article class="panel form-panel"><h2 id="ruleFormTitle">创建规则</h2><form id="ruleForm">
+          <input type="hidden" id="editingRuleID"><input type="hidden" id="expectedVersion">
+          <div class="grid2"><label>类型<select id="kind"><option value="threshold">threshold</option><option value="default">default</option></select></label><label>优先级<input id="priority" type="number" min="0" max="1000" value="100" required></label></div>
+          <div class="grid2"><label>站点选择器<input id="siteSelector" value="*" maxlength="64" required></label><label>设备类型选择器<input id="deviceTypeSelector" value="*" maxlength="64" required></label></div>
+          <div id="thresholdFields"><div class="grid2"><label>指标<select id="metric"><option value="temperature">temperature</option><option value="humidity">humidity</option><option value="connectivity">connectivity</option></select></label><label>比较符<select id="operator"><option>gte</option><option>gt</option><option>lte</option><option>lt</option><option>eq</option><option>between</option></select></label></div><div class="grid3"><label>值<input id="ruleValue" type="number" step="any" value="8"></label><label>最小值<input id="minValue" type="number" step="any"></label><label>最大值<input id="maxValue" type="number" step="any"></label></div></div>
+          <label>目标通道<input id="channel" value="ops-temperature" maxlength="128" required></label>
+          <div class="grid2"><label>操作者<input id="operatorName" value="console-admin" required></label><label>备注<input id="changeNote" value="console change"></label></div>
+          <div class="actions"><button type="submit">保存规则</button><button type="button" id="cancelEdit" class="secondary">清空</button></div>
+        </form><pre id="ruleDetail" class="output">选择版本按钮查看完整历史</pre></article>
+      </div>
+    </section>
+
+    <section id="events" class="tab">
+      <div class="section-title"><div><p class="eyebrow">GATEWAY SIMULATOR</p><h1>事件模拟</h1></div><button id="loadSample" class="secondary">载入温度示例</button></div>
+      <div class="split even"><article class="panel"><form id="eventForm">
+        <div class="grid2"><label>event_id<input id="eventID" required></label><label>occurred_at<input id="occurredAt" required></label></div>
+        <div class="grid3"><label>site_id<input id="siteID" value="shanghai-01" required></label><label>device_id<input id="deviceID" value="sensor-001" required></label><label>device_type<input id="deviceType" value="reefer" required></label></div>
+        <div class="grid3"><label>事件类型<select id="eventType"><option value="telemetry">telemetry</option><option value="offline">offline</option></select></label><label>指标<select id="eventMetric"><option value="temperature">temperature</option><option value="humidity">humidity</option><option value="connectivity">connectivity</option></select></label><label>数值<input id="eventValue" type="number" step="any" value="10" required></label></div>
+        <label>单位<input id="unit" value="C"></label><button type="submit">提交事件并路由</button>
+      </form></article><article class="panel"><h2>路由响应</h2><pre id="eventOutput" class="output">尚未提交事件</pre></article></div>
+    </section>
+
+    <section id="results" class="tab">
+      <div class="section-title"><div><p class="eyebrow">IMMUTABLE RESULTS</p><h1>结果查询</h1></div></div>
+      <div class="toolbar"><input id="resultEventID" placeholder="输入 event_id 精确查询"><input id="resultSite" placeholder="或按 site_id 筛选"><select id="resultOutcome"><option value="">全部结果</option><option>ROUTED</option><option>NO_ROUTE</option></select><button id="searchResults">查询</button></div>
+      <article class="panel"><div id="resultsList" class="cards"></div></article>
+    </section>
+
+    <section id="history" class="tab">
+      <div class="section-title"><div><p class="eyebrow">AUDIT TRAIL</p><h1>规则变更历史</h1></div><button id="refreshHistory">刷新</button></div>
+      <article class="panel table-wrap"><table><thead><tr><th>时间</th><th>规则</th><th>动作</th><th>版本</th><th>操作者</th><th>备注</th></tr></thead><tbody id="historyBody"></tbody></table></article>
+    </section>
+  </main>
+  <div id="toast" role="alert"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
