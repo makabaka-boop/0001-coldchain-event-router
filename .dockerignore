@@ -1,0 +1,13 @@
+.git
+.gitignore
+.cache
+vendor
+node_modules
+dist
+router
+*.exe
+*.test
+*.db
+*.db-shm
+*.db-wal
+coverage.out
