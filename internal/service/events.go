@@ -18,7 +18,15 @@ func (s *Service) SubmitEventAsync(ctx context.Context, event domain.Event, requ
 	resultCh := make(chan EventSubmission)
 	go func() {
 		result, appErr := s.SubmitEvent(ctx, event, requestID)
-		resultCh <- EventSubmission{Result: result, AppError: appErr}
+		submission := EventSubmission{Result: result, AppError: appErr}
+		select {
+		case resultCh <- submission:
+		case <-ctx.Done():
+			// The request was cancelled (client disconnect or timeout). The
+			// caller owns the channel and may have closed it, so sending would
+			// panic; drop the result and let the channel be garbage collected
+			// instead of blocking the goroutine forever.
+		}
 	}()
 	return resultCh
 }

@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -105,4 +107,76 @@ func TestFrontendWorkflowUsesRealAPIs(t *testing.T) {
 	if rec.Code != 200 || !bytes.Contains(rec.Body.Bytes(), []byte("事件模拟")) {
 		t.Fatalf("frontend not served: %d", rec.Code)
 	}
+}
+
+func TestCanceledSubmitEventDoesNotCrashAndActiveSubmitPersists(t *testing.T) {
+	h := testHandler(t)
+	encodeOfflineEvent := func(eventID string) []byte {
+		t.Helper()
+		payload := map[string]any{
+			"event_id":    eventID,
+			"occurred_at": time.Now().UTC().Format(time.RFC3339Nano),
+			"site_id":     "site",
+			"device_id":   "device-" + eventID,
+			"device_type": "reefer",
+			"event_type":  "offline",
+			"metric":      "connectivity",
+			"value":       0,
+		}
+		encoded, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatalf("marshal offline event %q: %v", eventID, err)
+		}
+		return encoded
+	}
+
+	activeID := "active-offline-event"
+	status, body := request(t, h, http.MethodPost, "/v1/events", string(encodeOfflineEvent(activeID)))
+	if status != http.StatusUnprocessableEntity || nested(body, "error")["code"] != "NO_ROUTE" {
+		t.Fatalf("active submit: status=%d body=%#v", status, body)
+	}
+	status, body = request(t, h, http.MethodGet, "/v1/results/"+activeID, "")
+	if status != http.StatusOK {
+		t.Fatalf("active result lookup: status=%d body=%#v", status, body)
+	}
+	data := nested(body, "data")
+	if nested(data, "event")["event_id"] != activeID || nested(data, "result")["outcome"] != "NO_ROUTE" {
+		t.Fatalf("active result was not persisted unchanged: %#v", body)
+	}
+
+	const canceledRequests = 8
+	start := make(chan struct{})
+	returned := make(chan struct{}, canceledRequests)
+	var handlers sync.WaitGroup
+	handlers.Add(canceledRequests)
+	for i := 0; i < canceledRequests; i++ {
+		eventID := "canceled-offline-" + strconv.Itoa(i)
+		req := httptest.NewRequest(http.MethodPost, "/v1/events", bytes.NewReader(encodeOfflineEvent(eventID)))
+		req.Header.Set("Content-Type", "application/json")
+		ctx, cancel := context.WithCancel(req.Context())
+		cancel()
+		req = req.WithContext(ctx)
+		go func() {
+			defer handlers.Done()
+			<-start
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			returned <- struct{}{}
+		}()
+	}
+	close(start)
+	handlers.Wait()
+	close(returned)
+
+	completed := 0
+	for range returned {
+		completed++
+	}
+	if completed != canceledRequests {
+		t.Fatalf("canceled handlers returned=%d, want=%d", completed, canceledRequests)
+	}
+
+	asyncWindow := time.NewTimer(500 * time.Millisecond)
+	defer asyncWindow.Stop()
+	<-asyncWindow.C
 }

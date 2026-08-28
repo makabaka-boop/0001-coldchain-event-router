@@ -15,14 +15,13 @@ func (s *Server) submitEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	resultCh := s.service.SubmitEventAsync(ctx, event, requestIDFrom(ctx))
-	if ctx.Err() != nil {
-		close(resultCh)
-		return
-	}
 	var submission service.EventSubmission
 	select {
 	case <-ctx.Done():
-		close(resultCh)
+		// Request was cancelled (client disconnect or timeout). Do not close
+		// the channel: SubmitEventAsync owns the sender and would panic if it
+		// delivered onto a closed channel. The goroutine observes ctx.Done()
+		// and abandons its result instead.
 		return
 	case submission = <-resultCh:
 	}
